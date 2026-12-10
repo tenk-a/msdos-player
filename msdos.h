@@ -1660,6 +1660,13 @@ void xms_req(UINT8 func);
 void cmd_req(UINT8 func);
 void misc_req(UINT8 func);
 
+static char pipe_remain[ENV_SIZE] = {0};
+static char pipe_in_file[MAX_PATH] = {0};
+static char pipe_out_file[MAX_PATH] = {0};
+static bool pipe_aborted = false;
+
+void msdos_cleanup_pipe_files();
+
 /* ----------------------------------------------------------------------------
 	tables
 ---------------------------------------------------------------------------- */

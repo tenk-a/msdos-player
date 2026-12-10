@@ -1244,26 +1244,39 @@ inline unsigned __int64 __rdtsc()
 #define _mm_pause() { __asm {_emit 0xf3}; __asm {_emit 0x90} }
 #endif
 
+static int cpuid_result = -1;
+
+void cpuid_catch(int signal)
+{
+	cpuid_result = 0;
+}
+
 inline BOOL is_sse2_ready()
 {
-	static int result = -1;
 	int cpu_info[4];
 	
-	if(result == -1) {
-		result = 0;
-		__try {
+	if(cpuid_result == -1) {
+		signal(SIGILL, cpuid_catch);
+		while(1) {
 			__cpuid(cpu_info, 0);
+			if(!cpuid_result) {
+				break;
+			}
 			if(cpu_info[0] >= 1){
 				__cpuid(cpu_info, 1);
+				if(!cpuid_result) {
+					break;
+				}
 				if(cpu_info[3] & (1 << 26)) {
-					result = 1;
+					cpuid_result = 1;
+					break;
 				}
 			}
-		} __except(EXCEPTION_EXECUTE_HANDLER) {
-			result = 0;
+			break;
 		}
+		signal(SIGILL, SIG_DFL);
 	}
-	return(result == 1);
+	return(cpuid_result == 1);
 }
 
 inline void maybe_idle()
@@ -3875,6 +3888,7 @@ void exit_handler()
 	msdos_xms_release();
 #endif
 	hardware_release();
+	msdos_cleanup_pipe_files();
 }
 
 DWORD WINAPI vram_thread(LPVOID)
@@ -5651,12 +5665,16 @@ bool update_console_input()
 									scn += 0x97 - 0x47;	// Edit/Arrow clusters
 								}
 							} else if(ir[i].Event.KeyEvent.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) {
-								if(scn == 0x07) {
+								if(scn == 0x03) {
+									// Ctrl + 2 -> (0x00, 0x03)
+								} else if(scn == 0x07) {
 									chr = 0x1e;	// Ctrl + ^
 								} else if(scn == 0x0c) {
 									chr = 0x1f;	// Ctrl + _
 								} else if(scn == 0x0f) {
 									scn = 0x94;	// Ctrl + Tab
+								} else if(scn == 0x37 && (ir[i].Event.KeyEvent.dwControlKeyState & ENHANCED_KEY)) {
+									scn = 0x72;	// Ctrl + PrtSc
 								} else if(scn >= 0x35 && scn <= 0x58) {
 									static const UINT8 ctrl_map[] = {
 										0x95,	// Keypad /
@@ -5693,6 +5711,8 @@ bool update_console_input()
 										0x8a,	// F12
 									};
 									scn = ctrl_map[scn - 0x35];
+								} else {
+									scn = 0x00; // undefined, should be ignored
 								}
 							} else if(ir[i].Event.KeyEvent.dwControlKeyState & SHIFT_PRESSED) {
 								if(scn >= 0x3b && scn <= 0x44) {
@@ -5704,7 +5724,7 @@ bool update_console_input()
 								scn += 0x85 - 0x57;
 							}
 							// ignore Shift, Ctrl, Alt, Win and Menu keys
-							if(scn != 0x1d && scn != 0x2a && scn != 0x36 && scn != 0x38 && !(scn >= 0x5b && scn <= 0x5d && scn == scn_old)) {
+							if(scn != 0x00 && scn != 0x1d && scn != 0x2a && scn != 0x36 && scn != 0x38 && !(scn >= 0x5b && scn <= 0x5d && scn == scn_old)) {
 								if(kbc_buffer != NULL) {
 									enter_key_buf_lock();
 									if(chr == 0) {
@@ -5732,8 +5752,14 @@ bool update_console_input()
 								}
 							}
 							if(ir[i].Event.KeyEvent.dwControlKeyState & ENHANCED_KEY) {
-								if(scn == 0x1c || scn == 0x35) {
-									scn = 0xe0;	// Keypad /, Enter
+								if(scn == 0x1c) {
+									if(ir[i].Event.KeyEvent.dwControlKeyState & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) {
+										scn = 0xa6;	// Alt + Keypad Enter
+									} else {
+										scn = 0xe0;	// Keypad Enter
+									}
+								} else if(scn == 0x35) {
+									scn = 0xe0;	// Keypad /
 								}
 							}
 							if(kbc_buffer != NULL) {
@@ -10340,7 +10366,7 @@ bool msdos_is_dos_program(UINT8 *buf, size_t buf_size, bool *is_win32_pe = NULL,
 		}
 	}
 	
-	// this win32 program, check if this is console application
+	// check if this is for x86/x64 and also a console application
 	if(machine == IMAGE_FILE_MACHINE_I386 || machine == IMAGE_FILE_MACHINE_AMD64) {
 		if(is_win32_pe != NULL) {
 			*is_win32_pe = true;
@@ -10363,6 +10389,31 @@ int win32_exec(const char *command, bool is_cui = true,
 	si.cb = sizeof(STARTUPINFOA);
 	si.dwFlags = STARTF_USESTDHANDLES;
 	
+	// more.com will disable paging when stdout is redirected to file, so we need to output to console
+	bool is_more = false;
+	if(my_strcasestr(command, "MORE") != NULL) {
+		char prog[MAX_PATH] = {0};
+		const char *ptr = command;
+		while(*ptr == ' ' || *ptr == '\t') {
+			ptr++;
+		}
+		if(*ptr == '"') {
+			ptr++;
+			int i = 0;
+			while(*ptr != '\0' && *ptr != '"' && i < MAX_PATH - 1) {
+				prog[i++] = *ptr++;
+			}
+		} else {
+			int i = 0;
+			while(*ptr != '\0' && *ptr != ' ' && *ptr != '\t' && i < MAX_PATH - 1) {
+				prog[i++] = *ptr++;
+			}
+		}
+		const char *name = msdos_file_name(prog);
+		if(_stricmp(name, "MORE.COM") == 0 || _stricmp(name, "MORE.EXE") == 0 || _stricmp(name, "MORE") == 0) {
+			is_more = true;
+		}
+	}
 	HANDLE hIn  = INVALID_HANDLE_VALUE;
 	HANDLE hOut = INVALID_HANDLE_VALUE;
 	HANDLE hErr = INVALID_HANDLE_VALUE;
@@ -10391,7 +10442,7 @@ int win32_exec(const char *command, bool is_cui = true,
 		if(hOut != INVALID_HANDLE_VALUE && append_stdout) {
 			SetFilePointer(hOut, 0, NULL, FILE_END);
 		}
-	} else if(is_cui && CreatePipe(&hPipeOutR, &hPipeOutW, &sa, 0)) {
+	} else if(is_cui && !is_more && CreatePipe(&hPipeOutR, &hPipeOutW, &sa, 0)) {
 		SetHandleInformation(hPipeOutR, HANDLE_FLAG_INHERIT, 0);
 		hOut = hPipeOutW;
 	}
@@ -10402,7 +10453,7 @@ int win32_exec(const char *command, bool is_cui = true,
 		if(hErr != INVALID_HANDLE_VALUE && append_stderr) {
 			SetFilePointer(hErr, 0, NULL, FILE_END);
 		}
-	} else if(is_cui && CreatePipe(&hPipeErrR, &hPipeErrW, &sa, 0)) {
+	} else if(is_cui && !is_more && CreatePipe(&hPipeErrR, &hPipeErrW, &sa, 0)) {
 		SetHandleInformation(hPipeErrR, HANDLE_FLAG_INHERIT, 0);
 		hErr = hPipeErrW;
 	}
@@ -14469,25 +14520,48 @@ void pcbios_update_key_code(bool wait)
 	}
 }
 
+UINT16 pcbios_translate_key_code(UINT8 reg_ah, bool consume)
+{
+	UINT32 code = key_code;
+	UINT32 recv = key_recv;
+	
+	if((recv & 0x0000ffff) && (recv & 0xffff0000)) {
+		UINT16 lo = (UINT16)(code & 0xffff);
+		if(lo == 0x0000 || lo == 0xe000) {
+			if((reg_ah == 0x10 || reg_ah == 0x11) && lo == 0xe000) {
+				// Enhanced input (AH=10h/11h): 0xE000 + 0x??00 -> 0x??E0
+				code = 0x00e0 | ((code >> 16) & 0xff00);
+			} else {
+				// Standard input (AH=00h/01h) or 0x0000 prefix: 0x??00
+				code = ((code >> 16) & 0xff00);
+			}
+			recv >>= 16;
+		}
+	}
+	UINT16 reg_ax = (UINT16)(code & 0xffff);
+	if(!(reg_ah == 0x10 || reg_ah == 0x11)) {
+		// Standard input (AH=00h/01h): Keypad 0xE0 should be translated to standard scan code
+		if(reg_ax == 0xe02f) {
+			reg_ax = 0x352f; // Keypad /
+		} else if(reg_ax == 0xe00d) {
+			reg_ax = 0x1c0d; // Keypad Enter
+		} else if(reg_ax == 0xe00a) {
+			reg_ax = 0x1c0a; // Ctrl + Keypad Enter
+		}
+	}
+	if(consume) {
+		key_code = (code >> 16);
+		key_recv = (recv >> 16);
+	}
+	return reg_ax;
+}
+
 DWORD WINAPI pcbios_int_16h_00h_thread(LPVOID)
 {
 	while(key_recv == 0 && kbc_buffer != NULL && !msdos_exit) {
 		pcbios_update_key_code(true);
 	}
-	if((key_recv & 0x0000ffff) && (key_recv & 0xffff0000)) {
-		if((key_code & 0xffff) == 0x0000 || (key_code & 0xffff) == 0xe000) {
-			if((CPU_AX_in_service >> 8) == 0x10) {
-				key_code = ((key_code >> 8) & 0xff) | ((key_code >> 16) & 0xff00);
-			} else {
-				key_code = ((key_code >> 16) & 0xff00);
-			}
-			key_recv >>= 16;
-		}
-	}
-	CPU_AX_in_service = key_code & 0xffff;
-	
-	key_code >>= 16;
-	key_recv >>= 16;
+	CPU_AX_in_service = pcbios_translate_key_code((UINT8)(CPU_AX_in_service >> 8), true);
 	
 	service_exit = true;
 	return(0);
@@ -14500,20 +14574,7 @@ inline void pcbios_int_16h_00h()
 	}
 	if(key_recv != 0) {
 		// we don't need to use the service thread when key code is already received
-		if((key_recv & 0x0000ffff) && (key_recv & 0xffff0000)) {
-			if((key_code & 0xffff) == 0x0000 || (key_code & 0xffff) == 0xe000) {
-				if(CPU_AH == 0x10) {
-					key_code = ((key_code >> 8) & 0xff) | ((key_code >> 16) & 0xff00);
-				} else {
-					key_code = ((key_code >> 16) & 0xff00);
-				}
-				key_recv >>= 16;
-			}
-		}
-		CPU_AX = key_code & 0xffff;
-		
-		key_code >>= 16;
-		key_recv >>= 16;
+		CPU_AX = pcbios_translate_key_code(CPU_AH, true);
 	} else {
 		if(use_service_thread && !in_service && !in_service_29h) {
 			start_service_loop(pcbios_int_16h_00h_thread);
@@ -14532,17 +14593,7 @@ inline void pcbios_int_16h_01h()
 		pcbios_update_key_code(false);
 	}
 	if(key_recv != 0) {
-		UINT32 key_code_tmp = key_code;
-		if((key_recv & 0x0000ffff) && (key_recv & 0xffff0000)) {
-			if((key_code_tmp & 0xffff) == 0x0000 || (key_code_tmp & 0xffff) == 0xe000) {
-				if(CPU_AH == 0x11) {
-					key_code_tmp = ((key_code_tmp >> 8) & 0xff) | ((key_code_tmp >> 16) & 0xff00);
-				} else {
-					key_code_tmp = ((key_code_tmp >> 16) & 0xff00);
-				}
-			}
-		}
-		CPU_AX = key_code_tmp & 0xffff;
+		CPU_AX = pcbios_translate_key_code(CPU_AH, false);
 		CPU_SET_Z_FLAG(0);
 	} else {
 		CPU_SET_Z_FLAG(1);
@@ -18350,7 +18401,7 @@ inline void msdos_int_21h_4fh()
 inline void msdos_int_21h_50h()
 {
 	if(current_psp != CPU_BX) {
-		process_t *process = msdos_process_info_get(current_psp);
+		process_t *process = msdos_process_info_get(current_psp, false);
 		if(process != NULL) {
 			process->psp = CPU_BX;
 		}
@@ -24131,12 +24182,6 @@ void msdos_syscall(unsigned num)
 	}
 	// this is called from dummy loop to wait until a serive that waits input is done
 	if(!(use_service_thread && in_service)) {
-#if 0
-		if(num == 0x21 && (CPU_AH == 0x06 || CPU_AH == 0x07)) {
-			// hack for VZ editor :-(
-			ctrl_break_pressed = ctrl_c_pressed = false;
-		}
-#endif
 		ctrl_break_detected = ctrl_c_detected = false;
 	}
 	
@@ -24769,6 +24814,9 @@ void msdos_syscall(unsigned num)
 		fatalerror("int 22h (terminate address)\n");
 	case 0x23:
 		try {
+			if(pipe_in_file[0] != '\0' || pipe_out_file[0] != '\0' || pipe_remain[0] != '\0') {
+				pipe_aborted = true;
+			}
 			msdos_process_terminate(current_psp, (retval & 0xff) | 0x100, 1);
 		} catch(...) {
 			fatalerror("failed to terminate the current process by int 23h\n");
@@ -25647,7 +25695,12 @@ int msdos_init(int argc, char *argv[], char *envp[], int standard_env)
 						found = true;
 					} else if(strncmp(s, "Japanese DOS Version ", 21) == 0) {
 						s += 21;
-						if(strncmp(s, "2.22", 4) == 0) {
+						if(strncmp(s, "K3.", 3) == 0) {
+							// IBM PS/55 Kanji DOS K3.x
+							dos_major_version = true_major_version = 3;
+							dos_minor_version = true_minor_version = 20;
+							break;
+						} else if(strncmp(s, "2.22", 4) == 0) {
 							// IBM JX PC-DOS Version 2.22
 							dos_major_version = true_major_version = 2;
 							dos_minor_version = true_minor_version = 1;
@@ -25657,6 +25710,21 @@ int msdos_init(int argc, char *argv[], char *envp[], int standard_env)
 						found = true;
 					} else if(strncmp(s, "Kanji DOS Version ", 18) == 0) {
 						s += 18;
+						if(strncmp(s, "K3.", 3) == 0) {
+							// IBM 5550 Kanji DOS K3.x
+							dos_major_version = true_major_version = 3;
+							dos_minor_version = true_minor_version = 20;
+						} else if(strncmp(s, "K2.7", 4) == 0) {
+							// IBM 5550 Kanji DOS K2.7
+							dos_major_version = true_major_version = 2;
+							dos_minor_version = true_minor_version = 25;
+							break;
+						} else if(strncmp(s, "K2.", 3) == 0) {
+							// IBM 5550 Kanji DOS K2.6 or prior
+							dos_major_version = true_major_version = 2;
+							dos_minor_version = true_minor_version = 1;
+							break;
+						}
 						if(*s == 'J' || *s == 'K') s++;
 						found = true;
 					}
@@ -29602,6 +29670,7 @@ DWORD WINAPI msdos_line_input_thread(LPVOID)
 			msdos_putch(0x0d, 0x21, 0x0a);
 			msdos_putch(0x0a, 0x21, 0x0a);
 			pcbios_clear_key_buffer();
+			msdos_cleanup_pipe_files();
 			break;
 		} else if(chr == 0x00) {
 			// skip 2nd byte
@@ -29808,6 +29877,63 @@ void msdos_format_prompt(UINT16 env_seg, char *dst, size_t dst_size)
 	dst[out] = '\0';
 }
 
+char *msdos_split_pipe(char *str)
+{
+	char *start = str;
+	while(*start == ' ' || *start == '\t' || *start == '|') {
+		start++;
+	}
+	if(start != str) {
+		memmove(str, start, strlen(start) + 1);
+	}
+	char *pipe_pos = NULL;
+	bool in_quote = false;
+	for(char *ptr = str; *ptr != '\0'; ) {
+		if(*ptr == '"') {
+			in_quote = !in_quote;
+			ptr++;
+		} else if(!in_quote && *ptr == '|') {
+			pipe_pos = ptr;
+			break;
+		} else if(msdos_lead_byte_check((UINT8)*ptr) && *(ptr + 1) != '\0') {
+			ptr += 2;
+		} else {
+			ptr++;
+		}
+	}
+	char *end = (pipe_pos != NULL) ? pipe_pos : (str + strlen(str));
+	while(end > str && (*(end - 1) == ' ' || *(end - 1) == '\t')) {
+		end--;
+	}
+	*end = '\0';
+	if(pipe_pos != NULL) {
+		char *next = pipe_pos + 1;
+		while(*next == ' ' || *next == '\t' || *next == '|') {
+			next++;
+		}
+		if(*next != '\0') {
+			return next;
+		}
+	}
+	return NULL;
+}
+
+void msdos_cleanup_pipe_files()
+{
+	if(pipe_in_file[0] != '\0') {
+		MySetFileAttributesA(pipe_in_file, FILE_ATTRIBUTE_NORMAL);
+		MyDeleteFileA(pipe_in_file);
+		pipe_in_file[0] = '\0';
+	}
+	if(pipe_out_file[0] != '\0') {
+		MySetFileAttributesA(pipe_out_file, FILE_ATTRIBUTE_NORMAL);
+		MyDeleteFileA(pipe_out_file);
+		pipe_out_file[0] = '\0';
+	}
+	pipe_remain[0] = '\0';
+	pipe_aborted = false;
+}
+
 void cmd_req_1()
 {
 	bop_next_cmd_t *DataStruct = (bop_next_cmd_t *)(mem + CPU_DS_BASE + CPU_DX);
@@ -30004,30 +30130,75 @@ void cmd_req_1()
 		int shift;
 	} bat_ctx_t;
 	
-	static char pipe_next_cmd[ENV_SIZE] = {0};
-	static char pipe_temp_file[MAX_PATH] = {0};
-	static int pipe_stage = 0;
 	static for_ctx_t for_ctx = {false};
 	static bat_ctx_t bat_stack[MAX_BATCH_DEPTH];
 	static int bat_sp = -1;
 	static bool bat_echo = true;
 	
+	#define CREATE_PIPE_TEMP(out_path, created_flag) { \
+		(created_flag) = false; \
+		if(MyGetTempFileNameA(".", "PIP", 0, (out_path)) != 0) { \
+			if(strncmp((out_path), ".\\", 2) == 0) { \
+				memmove((out_path), (out_path) + 2, strlen((out_path) + 2) + 1); \
+			} \
+			(created_flag) = true; \
+		} else { \
+			char temp_dir[MAX_PATH]; \
+			if(GetTempPathA(MAX_PATH, temp_dir) != 0) { \
+				my_strcpy_s(temp_dir, sizeof(temp_dir), msdos_short_path(temp_dir)); \
+				if(MyGetTempFileNameA(temp_dir, "PIP", 0, (out_path)) != 0) { \
+					my_strcpy_s((out_path), MAX_PATH, msdos_short_path((out_path))); \
+					(created_flag) = true; \
+				} \
+			} \
+		} \
+	}
+	#define DELETE_TEMP_FILE(f) { \
+		if((f)[0] != '\0') { \
+			MySetFileAttributesA((f), FILE_ATTRIBUTE_NORMAL); \
+			MyDeleteFileA((f)); \
+			(f)[0] = '\0'; \
+		} \
+	}
+	
 	while(true) {
 		bool suppress = false;
 		line_input[0] = '\0';
 		
-		if(pipe_stage == 1) {
-			pipe_stage = 2;
-			my_snprintf(line_input, sizeof(line_input), "%s < %s", pipe_next_cmd, pipe_temp_file);
-			pipe_next_cmd[0] = '\0';
-			goto PARSE_AND_EXEC;
-		} else if(pipe_stage == 2) {
-			if(pipe_temp_file[0] != '\0') {
-				MySetFileAttributesA(pipe_temp_file, FILE_ATTRIBUTE_NORMAL);
-				MyDeleteFileA(pipe_temp_file);
-				pipe_temp_file[0] = '\0';
+		if(pipe_aborted) {
+			msdos_cleanup_pipe_files();
+			for_ctx.active = false;
+			while(bat_sp >= 0) {
+				POP_BATCH();
 			}
-			pipe_stage = 0;
+			continue;
+		}
+		DELETE_TEMP_FILE(pipe_in_file);
+		if(pipe_out_file[0] != '\0') {
+			my_strcpy_s(pipe_in_file, sizeof(pipe_in_file), pipe_out_file);
+			pipe_out_file[0] = '\0';
+		}
+		if(pipe_remain[0] != '\0') {
+			char cur_stage_cmd[ENV_SIZE];
+			my_strcpy_s(cur_stage_cmd, sizeof(cur_stage_cmd), pipe_remain);
+			char *next = msdos_split_pipe(cur_stage_cmd);
+			if(next != NULL) {
+				my_strcpy_s(pipe_remain, sizeof(pipe_remain), next);
+				bool temp_created = false;
+				CREATE_PIPE_TEMP(pipe_out_file, temp_created);
+				if(!temp_created) {
+					msdos_cleanup_pipe_files();
+					continue;
+				}
+				my_snprintf(line_input, sizeof(line_input), "%s < %s > %s", cur_stage_cmd, pipe_in_file, pipe_out_file);
+			} else {
+				pipe_remain[0] = '\0';
+				my_snprintf(line_input, sizeof(line_input), "%s < %s", cur_stage_cmd, pipe_in_file);
+			}
+			goto PARSE_AND_EXEC;
+		}
+		if(pipe_in_file[0] != '\0' && pipe_remain[0] == '\0') {
+			DELETE_TEMP_FILE(pipe_in_file);
 		}
 		if(for_ctx.active) {
 			if(for_ctx.index < for_ctx.count) {
@@ -30440,55 +30611,20 @@ PARSE_AND_EXEC:
 		}
 		
 		// check pipe
-		if(pipe_stage == 0 && my_strchr(line_input, '|') != NULL) {
-			char *pipe_pos = NULL;
-			bool in_quote = false;
-			for(char *ptr = line_input; *ptr != '\0'; ) {
-				if(*ptr == '"') {
-					in_quote = !in_quote;
-					ptr++;
-				} else if(!in_quote && *ptr == '|') {
-					pipe_pos = ptr;
-					break;
-				} else if(msdos_lead_byte_check((UINT8)*ptr) && *(ptr + 1) != '\0') {
-					ptr += 2;
-				} else {
-					ptr++;
-				}
-			}
-			if(pipe_pos != NULL) {
-				*pipe_pos = '\0';
-				char *end = pipe_pos;
-				while(end > cmd && (*(end - 1) == ' ' || *(end - 1) == '\t')) {
-					*(--end) = '\0';
-				}
-				char *ptr = pipe_pos + 1;
-				while(*ptr == ' ' || *ptr == '\t') {
-					ptr++;
-				}
+		if(pipe_in_file[0] == '\0' && my_strchr(line_input, '|') != NULL) {
+			char *next = msdos_split_pipe(line_input);
+			cmd = line_input;
+			if(next != NULL) {
 				bool temp_created = false;
-				if(MyGetTempFileNameA(".", "PIP", 0, pipe_temp_file) != 0) {
-					if(strncmp(pipe_temp_file, ".\\", 2) == 0) {
-						memmove(pipe_temp_file, pipe_temp_file + 2, strlen(pipe_temp_file + 2) + 1);
-					}
-					temp_created = true;
-				} else {
-					char temp_dir[MAX_PATH];
-					if(GetTempPathA(MAX_PATH, temp_dir) != 0) {
-						my_strcpy_s(temp_dir, sizeof(temp_dir), msdos_short_path(temp_dir));
-						if(MyGetTempFileNameA(temp_dir, "PIP", 0, pipe_temp_file) != 0) {
-							my_strcpy_s(pipe_temp_file, sizeof(pipe_temp_file), msdos_short_path(pipe_temp_file));
-							temp_created = true;
-						}
-					}
-				}
-				if(*ptr != '\0' && temp_created) {
-					my_strcpy_s(pipe_next_cmd, sizeof(pipe_next_cmd), ptr);
-					pipe_stage = 1;
+				CREATE_PIPE_TEMP(pipe_out_file, temp_created);
+				if(temp_created) {
+					my_strcpy_s(pipe_remain, sizeof(pipe_remain), next);
 					char temp[ENV_SIZE];
-					my_snprintf(temp, sizeof(temp), "%s > %s", cmd, pipe_temp_file);
+					my_snprintf(temp, sizeof(temp), "%s > %s", cmd, pipe_out_file);
 					my_strcpy_s(line_input, sizeof(line_input), temp);
 					cmd = line_input;
+				} else {
+					DELETE_TEMP_FILE(pipe_out_file);
 				}
 			}
 		}
@@ -30511,12 +30647,7 @@ PARSE_AND_EXEC:
 			while(bat_sp >= 0) {
 				POP_BATCH();
 			}
-			if(pipe_temp_file[0] != '\0') {
-				MySetFileAttributesA(pipe_temp_file, FILE_ATTRIBUTE_NORMAL);
-				MyDeleteFileA(pipe_temp_file);
-				pipe_temp_file[0] = '\0';
-			}
-			pipe_stage = 0;
+			msdos_cleanup_pipe_files();
 			msdos_stat |= REQ_EXIT;
 			CPU_SET_C_FLAG(1);
 			return;
