@@ -8274,7 +8274,7 @@ retry:
 			pcbios_get_key_buffer(&key_char, &key_scan);
 		}
 	}
-	if(!msdos_exit && int_num == 0x21) {
+	if(!msdos_exit && int_num == 0x21 && !(reg_ah == 0x06 || reg_ah == 0x07)) {
 		if(key_char == 0x03) {
 			ctrl_c_pressed = true;
 		} else if(key_char == 0x00 && key_scan == 0x00) {
@@ -24097,6 +24097,7 @@ inline void msdos_dec_indos()
 void msdos_syscall(unsigned num)
 {
 	UINT16 key_buffer_head = 0;
+	UINT8 reg_ah;
 	
 #ifdef ENABLE_DEBUG_SYSCALL
 	if(fp_debug_log != NULL) {
@@ -24130,10 +24131,12 @@ void msdos_syscall(unsigned num)
 	}
 	// this is called from dummy loop to wait until a serive that waits input is done
 	if(!(use_service_thread && in_service)) {
-		if(num == 0x21 && CPU_AH == 0x06) {
+#if 0
+		if(num == 0x21 && (CPU_AH == 0x06 || CPU_AH == 0x07)) {
 			// hack for VZ editor :-(
 			ctrl_break_pressed = ctrl_c_pressed = false;
 		}
+#endif
 		ctrl_break_detected = ctrl_c_detected = false;
 	}
 	
@@ -24554,11 +24557,12 @@ void msdos_syscall(unsigned num)
 		}
 		dos_caller_regs.w.h = CPU_SS;
 		dos_caller_regs.w.l = CPU_SP - 24;
+		reg_ah = (num == 0x21) ? CPU_AH : CPU_CL;
 		// MS-DOS System Call
 		msdos_inc_indos();
 		CPU_SET_C_FLAG(0);
 		try {
-			switch(num == 0x21 ? CPU_AH : CPU_CL) {
+			switch(reg_ah) {
 			case 0x00: msdos_int_21h_00h(); break;
 			case 0x01: msdos_int_21h_01h(); break;
 			case 0x02: msdos_int_21h_02h(); break;
@@ -24749,13 +24753,15 @@ void msdos_syscall(unsigned num)
 			sda->suggested_action = 1; // retry
 			sda->locus_of_last_error = 1; // unknown
 		}
-		if(ctrl_break_checking && !ctrl_break_pressed && !ctrl_c_pressed) {
-			msdos_check_ctrl_break();
-		}
-		if(ctrl_break_checking ? (ctrl_break_pressed || ctrl_c_pressed) : (ctrl_break_detected || ctrl_c_detected)) {
-			// raise int 23h
-			CPU_SOFT_INTERRUPT(0x23);
-			ctrl_break_detected = ctrl_break_pressed = ctrl_c_detected = ctrl_c_pressed = false;
+		if(!(reg_ah == 0x06 || reg_ah == 0x07)) {
+			if(ctrl_break_checking && !ctrl_break_pressed && !ctrl_c_pressed) {
+				msdos_check_ctrl_break();
+			}
+			if(ctrl_break_checking ? (ctrl_break_pressed || ctrl_c_pressed) : (ctrl_break_detected || ctrl_c_detected)) {
+				// raise int 23h
+				CPU_SOFT_INTERRUPT(0x23);
+				ctrl_break_detected = ctrl_break_pressed = ctrl_c_detected = ctrl_c_pressed = false;
+			}
 		}
 		msdos_dec_indos();
 		break;
