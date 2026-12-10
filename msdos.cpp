@@ -5915,22 +5915,22 @@ void msdos_dummy_routine_init()
 	
 	// case map routine
 #define DUMMY_CASE_MAP (DUMMY_IRQ_MOUSE + DUMMY_IRQ_MOUSE_SIZE)
-	mem[DUMMY_TOP + DUMMY_CASE_MAP + 0] = 0xcd; // int 47h (dummy)
-	mem[DUMMY_TOP + DUMMY_CASE_MAP + 1] = 0x47;
+	mem[DUMMY_TOP + DUMMY_CASE_MAP + 0] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_CASE_MAP + 1] = 0x40;
 	mem[DUMMY_TOP + DUMMY_CASE_MAP + 2] = 0xcb; // retf
 #define DUMMY_CASE_MAP_SIZE 3
 	
 	// font read routine
 #define DUMMY_READ_FONT_IMG (DUMMY_CASE_MAP + DUMMY_CASE_MAP_SIZE)
-	mem[DUMMY_TOP + DUMMY_READ_FONT_IMG + 0] = 0xcd; // int 48h (dummy)
-	mem[DUMMY_TOP + DUMMY_READ_FONT_IMG + 1] = 0x48;
+	mem[DUMMY_TOP + DUMMY_READ_FONT_IMG + 0] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_READ_FONT_IMG + 1] = 0x40;
 	mem[DUMMY_TOP + DUMMY_READ_FONT_IMG + 2] = 0xcb; // retf
 #define DUMMY_READ_FONT_IMG_SIZE 3
 	
 	// error message read routine
 #define DUMMY_READ_ERR_MSG (DUMMY_READ_FONT_IMG + DUMMY_READ_FONT_IMG_SIZE)
-	mem[DUMMY_TOP + DUMMY_READ_ERR_MSG + 0] = 0xcd; // int 49h (dummy)
-	mem[DUMMY_TOP + DUMMY_READ_ERR_MSG + 1] = 0x49;
+	mem[DUMMY_TOP + DUMMY_READ_ERR_MSG + 0] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_READ_ERR_MSG + 1] = 0x40;
 	mem[DUMMY_TOP + DUMMY_READ_ERR_MSG + 2] = 0xcb; // retf
 #define DUMMY_READ_ERR_MSG_SIZE 3
 	
@@ -5975,20 +5975,31 @@ void msdos_dummy_routine_init()
 	
 	// VTD VxD API routine
 #define DUMMY_VXD_VTD (DUMMY_INT_29H + DUMMY_INT_29H_SIZE)
-	mem[DUMMY_TOP + DUMMY_VXD_VTD + 0] = 0xcd; // int 4dh (dummy)
-	mem[DUMMY_TOP + DUMMY_VXD_VTD + 1] = 0x4d;
+	mem[DUMMY_TOP + DUMMY_VXD_VTD + 0] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_VXD_VTD + 1] = 0x40;
 	mem[DUMMY_TOP + DUMMY_VXD_VTD + 2] = 0xcb; // retf
 #define DUMMY_VXD_VTD_SIZE 3
 
 	// SHELL VxD API routine
 #define DUMMY_VXD_SHELL (DUMMY_VXD_VTD + DUMMY_VXD_VTD_SIZE)
-	mem[DUMMY_TOP + DUMMY_VXD_SHELL + 0] = 0xcd; // int 4dh (dummy)
-	mem[DUMMY_TOP + DUMMY_VXD_SHELL + 1] = 0x4d;
+	mem[DUMMY_TOP + DUMMY_VXD_SHELL + 0] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_VXD_SHELL + 1] = 0x40;
 	mem[DUMMY_TOP + DUMMY_VXD_SHELL + 2] = 0xcb; // retf
 #define DUMMY_VXD_SHELL_SIZE 3
 	
+	// call int 23h routine
+#define DUMMY_INT_23H (DUMMY_VXD_SHELL + DUMMY_VXD_SHELL_SIZE)
+	mem[DUMMY_TOP + DUMMY_INT_23H + 0] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_INT_23H + 1] = 0x40;
+	mem[DUMMY_TOP + DUMMY_INT_23H + 2] = 0xcd; // int 23h
+	mem[DUMMY_TOP + DUMMY_INT_23H + 3] = 0x23;
+	mem[DUMMY_TOP + DUMMY_INT_23H + 4] = 0xcd; // int 40h (dummy)
+	mem[DUMMY_TOP + DUMMY_INT_23H + 5] = 0x40;
+	mem[DUMMY_TOP + DUMMY_INT_23H + 6] = 0xcb; // retf
+#define DUMMY_INT_23H_SIZE 7
+	
 #if defined(_MSC_VER) && (_MSC_VER >= 1600)
-	static_assert((DUMMY_VXD_SHELL + DUMMY_VXD_SHELL_SIZE) <= DUMMY_SIZE, "DUMMY_SIZE not enough!");
+	static_assert((DUMMY_INT_23H + DUMMY_INT_23H_SIZE) <= DUMMY_SIZE, "DUMMY_SIZE not enough!");
 #endif
 }
 
@@ -8106,8 +8117,12 @@ int msdos_read(process_t *process, int fd, void *buffer, unsigned int count)
 
 int console_kbhit()
 {
-	if(!pcbios_is_key_buffer_empty()) return(1);
-	if(kbc_buffer == NULL) return(0);
+	if(!pcbios_is_key_buffer_empty()) {
+		return(1);
+	}
+	if(kbc_buffer == NULL) {
+		return(0);
+	}
 	update_console_input();
 	// if we are in vm86 mode, this probably won't work
 	enter_key_buf_lock();
@@ -8163,13 +8178,19 @@ int console_kbhit()
 		}
 		// if the int 9 handler isn't reading the key then bail
 		// as it will loop infinitely, this should never happen
-		if(kbd_status & 1) break;
+		if(kbd_status & 1) {
+			break;
+		}
 		// if the bios int 9 handler isn't called, remove the stale key
 		// hopefully the new handler will fill the key buffer
-		if(key_port_read) kbc_buffer->read();
+		if(key_port_read) {
+			kbc_buffer->read();
+		}
 	}
 	leave_key_buf_lock();
-	if(!pcbios_is_key_buffer_empty()) return(1);
+	if(!pcbios_is_key_buffer_empty()) {
+		return(1);
+	}
 	return(0);
 }
 
@@ -8197,9 +8218,36 @@ int msdos_kbhit()
 	return(val);
 }
 
-inline bool msdos_check_ctrl_break(bool key_not_empty = false)
+bool msdos_check_ctrl_break()
 {
-	if(key_not_empty || msdos_kbhit()) {
+	bool key_not_empty = false;
+	
+	if(ctrl_break_pressed) {
+		ctrl_break_detected = true;
+		ctrl_break_pressed = false;
+	}
+	if(ctrl_c_pressed) {
+		ctrl_c_detected = true;
+		ctrl_c_pressed = false;
+	}
+	if(ctrl_break_detected || ctrl_c_detected) {
+		return true;
+	}
+	if((key_recv != 0) || !pcbios_is_key_buffer_empty()) {
+		key_not_empty = true;
+	} else {
+		process_t *process = msdos_process_info_get(current_psp);
+		int fd = msdos_psp_get_file_table(0, current_psp);
+		if(fd < process->max_files && file_handler[fd].valid && file_handler[fd].atty) {
+			try {
+				if(console_kbhit()) {
+					key_not_empty = true;
+				}
+			} catch(...) {
+			}
+		}
+	}
+	if(key_not_empty) {
 		if(key_recv != 0) {
 			if((key_code & 0xff) == 0x03) {
 				key_code >>= 16;
@@ -13281,6 +13329,12 @@ inline void pcbios_int_14h_01h()
 					}
 					break;
 				}
+				if(sio[CPU_DX].ctrl_c_check && msdos_check_ctrl_break()) {
+					ctrl_break_detected = ctrl_break_pressed = ctrl_c_detected = ctrl_c_pressed = false;
+					CPU_AL = 0x00;
+					CPU_AH = 0x80;
+					return;
+				}
 				Sleep(0);
 			}
 			CPU_AH = (sio_read(CPU_DX, 5) & 0x7f);
@@ -13329,12 +13383,9 @@ inline void pcbios_int_14h_02h()
 		if(sio[CPU_DX].fossil) {
 			// wait until recv buffer is not empty (blocking)
 			while(!msdos_exit && (sio_read(CPU_DX, 5) & 0x01) != 0x01) {
-				if(sio_port_number[CPU_DX] == 0) {
-					if(!ctrl_break_pressed && !ctrl_c_pressed) {
-						msdos_check_ctrl_break();
-					}
-					if(ctrl_break_pressed || ctrl_c_pressed) {
-						ctrl_break_detected = ctrl_c_detected = false;
+				if(sio_port_number[CPU_DX] == 0 || sio[CPU_DX].ctrl_c_check) {
+					if(msdos_check_ctrl_break()) {
+						ctrl_break_detected = ctrl_break_pressed = ctrl_c_detected = ctrl_c_pressed = false;
 						CPU_AL = 0x00;
 						CPU_AH = 0x80;
 						return;
@@ -15314,9 +15365,11 @@ DWORD WINAPI msdos_int_21h_01h_thread(LPVOID)
 	
 	if(ctrl_break_pressed) {
 		ctrl_break_detected = true;
+		ctrl_break_pressed = false;
 	}
 	if(ctrl_c_pressed) {
 		ctrl_c_detected = true;
+		ctrl_c_pressed = false;
 	}
 	service_exit = true;
 	return(0);
@@ -15344,27 +15397,28 @@ inline void msdos_int_21h_02h()
 	msdos_putch(data, 0x21, 0x02);
 	CPU_AL = data;
 	
-	if(ctrl_break_pressed) {
-		ctrl_break_detected = true;
-	}
-	if(ctrl_c_pressed) {
-		ctrl_c_detected = true;
-	}
+	msdos_check_ctrl_break();
 }
 
 inline void msdos_int_21h_03h()
 {
 	CPU_AL = msdos_aux_in();
+	
+	msdos_check_ctrl_break();
 }
 
 inline void msdos_int_21h_04h()
 {
 	msdos_aux_out(CPU_DL);
+	
+	msdos_check_ctrl_break();
 }
 
 inline void msdos_int_21h_05h()
 {
 	msdos_prn_out(CPU_DL);
+	
+	msdos_check_ctrl_break();
 }
 
 inline void msdos_int_21h_06h()
@@ -15390,12 +15444,6 @@ DWORD WINAPI msdos_int_21h_07h_thread(LPVOID)
 	CPU_AX_in_service &= 0xff00;
 	CPU_AX_in_service |= msdos_getch(0x21, 0x07);
 	
-	if(ctrl_break_pressed) {
-		ctrl_break_detected = true;
-	}
-	if(ctrl_c_pressed) {
-		ctrl_c_detected = true;
-	}
 	service_exit = true;
 	return(0);
 }
@@ -15419,9 +15467,11 @@ DWORD WINAPI msdos_int_21h_08h_thread(LPVOID)
 	
 	if(ctrl_break_pressed) {
 		ctrl_break_detected = true;
+		ctrl_break_pressed = false;
 	}
 	if(ctrl_c_pressed) {
 		ctrl_c_detected = true;
+		ctrl_c_pressed = false;
 	}
 	service_exit = true;
 	return(0);
@@ -15462,15 +15512,7 @@ inline void msdos_int_21h_09h()
 	}
 	CPU_AL = '$';
 	
-	if(!ctrl_break_pressed && !ctrl_c_pressed) {
-		msdos_check_ctrl_break();
-	}
-	if(ctrl_break_pressed) {
-		ctrl_break_detected = true;
-	}
-	if(ctrl_c_pressed) {
-		ctrl_c_detected = true;
-	}
+	msdos_check_ctrl_break();
 }
 
 DWORD WINAPI msdos_int_21h_0ah_thread(LPVOID)
@@ -15559,9 +15601,11 @@ DWORD WINAPI msdos_int_21h_0ah_thread(LPVOID)
 	
 	if(ctrl_break_pressed) {
 		ctrl_break_detected = true;
+		ctrl_break_pressed = false;
 	}
 	if(ctrl_c_pressed) {
 		ctrl_c_detected = true;
+		ctrl_c_pressed = false;
 	}
 	service_exit = true;
 	return(0);
@@ -15588,19 +15632,11 @@ inline void msdos_int_21h_0ah()
 inline void msdos_int_21h_0bh()
 {
 	if(msdos_kbhit()) {
-		if(!ctrl_break_pressed && !ctrl_c_pressed) {
-			msdos_check_ctrl_break(true);
-		}
+		msdos_check_ctrl_break();
 		CPU_AL = 0xff;
 	} else {
 		CPU_AL = 0x00;
 		maybe_idle();
-	}
-	if(ctrl_break_pressed) {
-		ctrl_break_detected = true;
-	}
-	if(ctrl_c_pressed) {
-		ctrl_c_detected = true;
 	}
 }
 
@@ -17060,9 +17096,11 @@ DWORD WINAPI msdos_int_21h_3fh_thread(LPVOID)
 	
 	if(ctrl_break_pressed) {
 		ctrl_break_detected = true;
+		ctrl_break_pressed = false;
 	}
 	if(ctrl_c_pressed) {
 		ctrl_c_detected = true;
+		ctrl_c_pressed = false;
 	}
 	service_exit = true;
 	return(0);
@@ -17163,15 +17201,7 @@ inline void msdos_int_21h_40h()
 					for(int i = 0; i < CPU_CX; i++) {
 						msdos_putch_noredir(mem[CPU_DS_BASE + CPU_DX + i], 0x21, 0x40);
 					}
-					if(!ctrl_break_pressed && !ctrl_c_pressed) {
-						msdos_check_ctrl_break();
-					}
-					if(ctrl_break_pressed) {
-						ctrl_break_detected = true;
-					}
-					if(ctrl_c_pressed) {
-						ctrl_c_detected = true;
-					}
+					msdos_check_ctrl_break();
 					CPU_AX = CPU_CX;
 				} else {
 					int res = msdos_write(fd, mem + CPU_DS_BASE + CPU_DX, CPU_CX);
@@ -17621,14 +17651,7 @@ inline void msdos_int_21h_44h()
 	case 0x06: // Get Input Status
 		if(file_mode[file_handler[fd].mode].in) {
 			if(file_handler[fd].atty) {
-				if(msdos_kbhit()) {
-					if(!ctrl_break_pressed && !ctrl_c_pressed) {
-						msdos_check_ctrl_break(true);
-					}
-					CPU_AL = 0xff;
-				} else {
-					CPU_AL = 0x00;
-				}
+				CPU_AL = msdos_kbhit() ? 0xff : 0x00;
 			} else {
 				CPU_AL = eof(fd) ? 0x00 : 0xff;
 			}
@@ -24148,7 +24171,7 @@ inline void msdos_dec_indos()
 void msdos_syscall(unsigned num)
 {
 	UINT16 key_buffer_head = 0;
-	UINT8 reg_ah;
+	UINT8 reg_ah, reg_al;
 	
 #ifdef ENABLE_DEBUG_SYSCALL
 	if(fp_debug_log != NULL) {
@@ -24167,7 +24190,7 @@ void msdos_syscall(unsigned num)
 		} else if(num == 0x4c) {
 			// dummy interrupt for ATOK5 (int 6Fh)
 			fprintf(fp_debug_log, "int %02Xh (AX=%04X BX=%04X CX=%04X DX=%04X SI=%04X DI=%04X DS=%04X ES=%04X) %04X:%04X\n", 0x6f, CPU_AX, CPU_BX, CPU_CX, CPU_DX, CPU_SI, CPU_DI, CPU_DS, CPU_ES, CPU_CS, CPU_EIP);
-		} else if(num == 0x40 || (num >= 0x44 && num <= 0x49)) {
+		} else if(num == 0x40 || (num >= 0x44 && num <= 0x46)) {
 			// dummy interrupt
 		} else {
 			fprintf(fp_debug_log, "int %02Xh (AX=%04X BX=%04X CX=%04X DX=%04X SI=%04X DI=%04X DS=%04X ES=%04X) %04X:%04X\n", num, CPU_AX, CPU_BX, CPU_CX, CPU_DX, CPU_SI, CPU_DI, CPU_DS, CPU_ES, CPU_CS, CPU_EIP);
@@ -24603,6 +24626,7 @@ void msdos_syscall(unsigned num)
 		dos_caller_regs.w.h = CPU_SS;
 		dos_caller_regs.w.l = CPU_SP - 24;
 		reg_ah = (num == 0x21) ? CPU_AH : CPU_CL;
+		reg_al = CPU_AL;
 		// MS-DOS System Call
 		msdos_inc_indos();
 		CPU_SET_C_FLAG(0);
@@ -24798,13 +24822,24 @@ void msdos_syscall(unsigned num)
 			sda->suggested_action = 1; // retry
 			sda->locus_of_last_error = 1; // unknown
 		}
-		if(!(reg_ah == 0x06 || reg_ah == 0x07)) {
-			if(ctrl_break_checking && !ctrl_break_pressed && !ctrl_c_pressed) {
-				msdos_check_ctrl_break();
-			}
-			if(ctrl_break_checking ? (ctrl_break_pressed || ctrl_c_pressed) : (ctrl_break_detected || ctrl_c_detected)) {
+		if(reg_ah != 0x06 && reg_ah != 0x07 && !(reg_ah == 0x0c && (reg_al == 0x06 ||reg_al == 0x07))) {
+			if(ctrl_break_checking ? msdos_check_ctrl_break() : (ctrl_break_detected || ctrl_c_detected)) {
 				// raise int 23h
-				CPU_SOFT_INTERRUPT(0x23);
+				if(*(UINT16 *)(mem + 4 * 0x23 + 0) == (IRET_SIZE + 5 * 0x23) &&
+				   *(UINT16 *)(mem + 4 * 0x23 + 2) == (IRET_TOP >> 4)) {
+					// int 23h handler is not hooked, so terminate current process without raising int 23h
+					try {
+						if(pipe_in_file[0] != '\0' || pipe_out_file[0] != '\0' || pipe_remain[0] != '\0') {
+							pipe_aborted = true;
+						}
+						msdos_process_terminate(current_psp, (retval & 0xff) | 0x100, 1);
+					} catch(...) {
+						fatalerror("failed to terminate the current process by int 23h\n");
+					}
+				} else {
+					// call int 23h routine is at DUMMY_TOP + DUMMY_INT_23H
+					CPU_CALL_FAR(DUMMY_TOP >> 4, DUMMY_INT_23H);
+				}
 				ctrl_break_detected = ctrl_break_pressed = ctrl_c_detected = ctrl_c_pressed = false;
 			}
 		}
@@ -24813,6 +24848,7 @@ void msdos_syscall(unsigned num)
 	case 0x22:
 		fatalerror("int 22h (terminate address)\n");
 	case 0x23:
+/*
 		try {
 			if(pipe_in_file[0] != '\0' || pipe_out_file[0] != '\0' || pipe_remain[0] != '\0') {
 				pipe_aborted = true;
@@ -24821,10 +24857,14 @@ void msdos_syscall(unsigned num)
 		} catch(...) {
 			fatalerror("failed to terminate the current process by int 23h\n");
 		}
+*/
 		break;
 	case 0x24:
 /*
 		try {
+			if(pipe_in_file[0] != '\0' || pipe_out_file[0] != '\0' || pipe_remain[0] != '\0') {
+				pipe_aborted = true;
+			}
 			msdos_process_terminate(current_psp, (retval & 0xff) | 0x200, 1);
 		} catch(...) {
 			fatalerror("failed to terminate the current process by int 24h\n");
@@ -24972,28 +25012,86 @@ void msdos_syscall(unsigned num)
 		}
 		break;
 	case 0x40:
-		// dummy interrupt for end of alter page map and call
+		// dummy interrupt for several services
 		{
-			UINT16 handles[4], pages[4];
+			UINT32 ret_pc = CPU_TRANS_CODE_ADDR(CPU_CS, CPU_EIP);
 			
-			// pop old mapping data in new mapping
-			for(int i = 0; i < 4; i++) {
-				pages  [3 - i] = CPU_POP();
-				handles[3 - i] = CPU_POP();
-			}
-			
-			// restore old mapping
-			for(int i = 0; i < 4; i++) {
-				UINT16 handle = handles[i];
-				UINT16 page   = pages  [i];
+			if(ret_pc == DUMMY_TOP + DUMMY_CASE_MAP + 2) {
+				// case map routine (pointed in the country info)
+				if(CPU_AL >= 0x80) {
+					char tmp[2] = {0};
+					tmp[0] = CPU_AL;
+					msdos_strupr(tmp);
+					CPU_AL = tmp[0];
+				}
+			} else if(ret_pc == DUMMY_TOP + DUMMY_READ_FONT_IMG + 2) {
+				// font read routine (pointed by int 15h, ax=5000h)
+				CPU_AL = 0x86; // not supported
+				CPU_SET_C_FLAG(1);
+			} else if(ret_pc == DUMMY_TOP + DUMMY_READ_ERR_MSG + 2) {
+				// parameter error message read routine (pointed by int 2fh, ax=122eh, dl=08h)
+				USHORT lang = get_message_lang();
+				UINT16 code = CPU_AX;
+				if(code & 0xf0) {
+					code = (code & 7) | ((code & 0x10) >> 1);
+				}
+				const char *message = msdos_param_error_message(code);
+				*(UINT8 *)(mem + WORK_TOP) = (UINT8)strlen(message);
+				strcpy((char *)(mem + WORK_TOP + 1), message);
+				CPU_LOAD_SREG(CPU_ES_INDEX, WORK_TOP >> 4);
+				CPU_DI = 0x0000;
+			} else if(ret_pc == DUMMY_TOP + DUMMY_ALT_PAGE_MAP + 7) {
+				// end of alter page map and call (pointed by int 67h, ax=5600h/5601h
+				UINT16 handles[4], pages[4];
 				
-				if(handle >= 1 && handle <= MAX_EMS_HANDLES && ems_handles[handle].allocated && page < ems_handles[handle].pages) {
-					ems_map_page(i, handle, page);
-				} else {
-					ems_unmap_page(i);
+				// pop old mapping data in new mapping
+				for(int i = 0; i < 4; i++) {
+					pages  [3 - i] = CPU_POP();
+					handles[3 - i] = CPU_POP();
+				}
+				// restore old mapping
+				for(int i = 0; i < 4; i++) {
+					UINT16 handle = handles[i];
+					UINT16 page   = pages  [i];
+					
+					if(handle >= 1 && handle <= MAX_EMS_HANDLES && ems_handles[handle].allocated && page < ems_handles[handle].pages) {
+						ems_map_page(i, handle, page);
+					} else {
+						ems_unmap_page(i);
+					}
+				}
+				// do ret_far (pop cs/ip) in old mapping
+			} else if(ret_pc == DUMMY_TOP + DUMMY_VXD_VTD + 2) {
+				// VxD V86 API: Virtual Timer Device (pointed by int 2fh, ax=1684h, bx=0005h)
+				CPU_SET_C_FLAG(0);
+				msdos_vxd_vtd();
+			} else if(ret_pc == DUMMY_TOP + DUMMY_VXD_SHELL + 2) {
+				// VxD V86 API: Windows Shell VxD (pointed by int 2fh, ax=1684h, bx=0017h)
+				CPU_SET_C_FLAG(0);
+				msdos_vxd_shell();
+			} else if(ret_pc == DUMMY_TOP + DUMMY_INT_23H + 2) {
+				// before raising int 23h
+				((sda_t *)(mem + SDA_TOP))->sp_int_23h = CPU_SP;
+			} else if(ret_pc == DUMMY_TOP + DUMMY_INT_23H + 6) {
+				// returned from int 23h handler
+				// if int 23h handler terminates his process, we don't reach here
+				if(((sda_t *)(mem + SDA_TOP))->sp_int_23h != CPU_SP) {
+					// int 23h handler seems to have been exited by retf, not iret
+					// so flags at top of stack should be removed
+					CPU_POP();
+					// terminate current process if carry is set by int 23h handler
+					if(CPU_C_FLAG) {
+						try {
+							if(pipe_in_file[0] != '\0' || pipe_out_file[0] != '\0' || pipe_remain[0] != '\0') {
+								pipe_aborted = true;
+							}
+							msdos_process_terminate(current_psp, (retval & 0xff) | 0x100, 1);
+						} catch(...) {
+							fatalerror("failed to terminate the current process by int 23h\n");
+						}
+					}
 				}
 			}
-			// do ret_far (pop cs/ip) in old mapping
 		}
 		break;
 /*
@@ -25181,35 +25279,6 @@ void msdos_syscall(unsigned num)
 		}
 		pic_update();
 		break;
-	case 0x47:
-		// dummy interrupt for case map routine pointed in the country info
-		if(CPU_AL >= 0x80) {
-			char tmp[2] = {0};
-			tmp[0] = CPU_AL;
-			msdos_strupr(tmp);
-			CPU_AL = tmp[0];
-		}
-		break;
-	case 0x48:
-		// dummy interrupt for font read routine pointed by int 15h, ax=5000h
-		CPU_AL = 0x86; // not supported
-		CPU_SET_C_FLAG(1);
-		break;
-	case 0x49:
-		// dummy interrupt for parameter error message read routine pointed by int 2fh, ax=122eh, dl=08h
-		{
-			USHORT lang = get_message_lang();
-			UINT16 code = CPU_AX;
-			if(code & 0xf0) {
-				code = (code & 7) | ((code & 0x10) >> 1);
-			}
-			const char *message = msdos_param_error_message(code);
-			*(UINT8 *)(mem + WORK_TOP) = (UINT8)strlen(message);
-			strcpy((char *)(mem + WORK_TOP + 1), message);
-			CPU_LOAD_SREG(CPU_ES_INDEX, WORK_TOP >> 4);
-			CPU_DI = 0x0000;
-		}
-		break;
 /*
 	case 0x4a:
 		// int 4Ah is used for user alarm
@@ -25232,20 +25301,6 @@ void msdos_syscall(unsigned num)
 		case 0x11: break;
 		case 0x12: break;
 		case 0x66: atok_int_6fh_66h(); break;
-		}
-		break;
-	case 0x4d:
-		// dummy interrupt for VxD V86 API (int 2Fh, ax=1684h)
-		{
-			UINT16 ret_ip = CPU_READ_STACK();
-			CPU_SET_C_FLAG(0);
-			if(ret_ip == DUMMY_VXD_VTD + 2) {
-				msdos_vxd_vtd();	// BX = 0x0005 (VTD: Virtual Timer Device)
-			} else if(ret_ip == DUMMY_VXD_SHELL + 2) {
-				msdos_vxd_shell();	// BX = 0x0017 (SHELL: Windows Shell VxD)
-			} else {
-				CPU_SET_C_FLAG(1);
-			}
 		}
 		break;
 /*
@@ -28384,12 +28439,6 @@ DWORD WINAPI sio_thread(void *lpx)
 							while(dwSend != 0 && !p->recv_buffer->full()) {
 								dwSend--;
 								BYTE data = bytBuffer[dwWritten++];
-#ifdef SUPPORT_FOSSIL
-								if(p->fossil && p->ctrl_c_check && (data == 0x03 || data == 0x0b)) {
-									ctrl_c_detected = true;
-									continue;
-								}
-#endif
 								p->recv_buffer->write(data);
 							}
 						}
@@ -28442,12 +28491,6 @@ DWORD WINAPI sio_thread(void *lpx)
 							EnterCriticalSection(&q->csRecvData);
 							if(p->recv_buffer != NULL) {
 								for(int i = 0; i < dwRead; i++) {
-#ifdef SUPPORT_FOSSIL
-									if(p->fossil && p->ctrl_c_check && (bytBuffer[i] == 0x03 || bytBuffer[i] == 0x0b)) {
-										ctrl_c_detected = true;
-										continue;
-									}
-#endif
 									p->recv_buffer->write(bytBuffer[i]);
 								}
 							}
@@ -29730,12 +29773,19 @@ DWORD WINAPI msdos_line_input_thread(LPVOID)
 	msdos_putch(0x0d, 0x21, 0x0a);
 	msdos_putch(0x0a, 0x21, 0x0a);
 	
+#if 0
 	if(ctrl_break_pressed) {
 		ctrl_break_detected = true;
+		ctrl_break_pressed = false;
 	}
 	if(ctrl_c_pressed) {
 		ctrl_c_detected = true;
+		ctrl_c_pressed = false;
 	}
+#else
+	// only cancel input, don't raise int 23h
+	ctrl_break_detected = ctrl_break_pressed = ctrl_c_detected = ctrl_c_pressed = false;
+#endif
 	service_exit = true;
 	return(0);
 }

@@ -1206,7 +1206,7 @@ typedef struct sda_s {
 	UINT8 int21h_5d0ah_called;	// -1
 	// ----- from DOSBox -----
 	UINT8 crit_error_flag;		// 0x00 Critical Error Flag
-	UINT8 indos_flag;		// 0x01 InDOS flag (count of active INT 21 calls)
+	UINT8 indos_flag;		// 0x01 InDOS flag (count of active INT 21h calls)
 	UINT8 drive_crit_error;		// 0x02 Drive on which current critical error occurred or FFh
 	UINT8 locus_of_last_error;	// 0x03 locus of last error
 	UINT16 extended_error_code;	// 0x04 extended error code of last error
@@ -1215,7 +1215,7 @@ typedef struct sda_s {
 	PAIR32 last_error_pointer; 	// 0x08 ES:DI pointer for last error
 	PAIR32 current_dta;		// 0x0C current DTA (Disk Transfer Address)
 	UINT16 current_psp; 		// 0x10 current PSP
-	UINT16 sp_int_23;		// 0x12 stores SP across an INT 23
+	UINT16 sp_int_23h;		// 0x12 stores SP across an INT 23h
 	UINT16 return_code;		// 0x14 return code from last process termination (zerod after reading with AH=4Dh)
 	UINT8 current_drive;		// 0x16 current drive
 	UINT8 extended_break_flag; 	// 0x17 extended break flag
