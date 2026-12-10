@@ -4713,7 +4713,7 @@ int main(int argc, char *argv[], char *envp[])
 			}
 			enable_sjis2jis = ((buffer[13] & 0x80) != 0);
 #if defined(HAS_I286) || defined(HAS_I386)
-			MAX_MEM = buffer[14] << 20;
+			MAX_MEM = (UINT32)buffer[14] << 20;
 #endif
 			
 			int devices_len = buffer[17] | (buffer[18] << 8);
@@ -26848,7 +26848,7 @@ int msdos_init(int argc, char *argv[], char *envp[], int standard_env, int msdos
 #if defined(HAS_I286) || defined(HAS_I386)
 	// -dpmi: start the DPMI host; the command starts when it is resident
 	if(load_dpmi_host) {
-		msdos_start_dpmi_host(argv[0], param);
+		msdos_start_dpmi_host(argv_tmp[0], param);
 		retval = 0;
 		return(0);
 	}
@@ -26857,11 +26857,11 @@ int msdos_init(int argc, char *argv[], char *envp[], int standard_env, int msdos
 	// execute command
 	try {
 		if(msdos_process_exec(argv_tmp[0], param, 0, true)) {
-			fatalerror("'%s' not found\n", argv[0]);
+			fatalerror("'%s' not found\n", argv_tmp[0]);
 		}
 	} catch(...) {
 		// we should not reach here :-(
-		fatalerror("failed to start '%s' because of unexpected exeption\n", argv[0]);
+		fatalerror("failed to start '%s' because of unexpected exeption\n", argv_tmp[0]);
 	}
 	retval = 0;
 	return(0);
