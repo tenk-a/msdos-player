@@ -46,7 +46,7 @@ Usage:
 MSDOS [-a] [-b] [-c[<fname>] [-p[<P>]]] [-d] [-e] [-ep] [-es<N>] [-f<N>] [-i]
       [-m] [-ms<N>] [-pe|pd [-pj]] [-s[<P1>[,<P2>[,<P3>[,<P4>]]]] [-sc] [-sd]]
       [-vm|vc] [-v<X.XX>] [-w<X.XX>] [-x] [-ld<driver>[;<driver>[;<driver>]]]
-      [-n<L>[,<C>]] [-l] [-h] <command> [<options>]
+      [-dpmi[:<host>[,<opts>]]] [-n<L>[,<C>]] [-l] [-h] <command> [<options>]
 
 	-a	disable ANSI.SYS
 	-b	stay busy during keyboard polling
@@ -72,6 +72,7 @@ MSDOS [-a] [-b] [-c[<fname>] [-p[<P>]]] [-d] [-e] [-ep] [-es<N>] [-f<N>] [-i]
 	-w	set the Windows version
 	-x	enable LIM EMS, VCPI, and XMS
 	-ld	load device drivers
+	-dpmi	start a DPMI host resident before the command
 	-n	create a new buffer (25 lines, 80 columns by default)
 	-l	draw box lines with ank characters
 	-h	allow making cursor invisible
@@ -181,6 +182,20 @@ Only character devices from .sys files are supported at the moment.
 You can load multiple drivers by using a ';' delimiter.
 
 	> msdos -ld"device1.sys;device2.sys" command.com
+
+DOS-extended tools such as MS C/C++ 7 (DOSX32) need a DPMI host, so one had to
+be loaded such as from a batch file run by a COMMAND.COM inside MS-DOS Player.
+Specifying -dpmi[:HOST[,OPTIONS]] starts the host as the first program
+(default: HDPMI32.EXE -r, from the directory of msdos.exe or the PATH).
+If CWSDPMI is used, it gets -p option by default. When the host terminates and
+stays resident (int 21h AH=31h / int 27h), the command starts with the param
+block it was given.  If the host ends without staying resident a warning is
+printed and the command starts anyway.
+
+The option -dpmi implies -d and -x.
+DPMI is implemented by a DOS provider, not implemented in MS-DOS Player.
+The DOS programs need suitable memory to use and they may have issues if they
+believe Windows is running.
 
 ----- Environment Variable Table
 
